@@ -39,8 +39,23 @@ jobs:
         run: printf '@lucky-intelligence:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
 
       - name: Build the Docker image
-        run: npm run deploy
+        # Pull requests only build; pushes to main build, push and roll out.
+        run: npm run deploy -- ${{ github.event_name != 'push' && '--build-only' || '' }}
         env:
           # deploy.mjs forwards this into the Docker build as the
           # node_auth_token secret, which .npmrc uses to install from GitHub Packages.
           NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN || github.token }}
+
+      # Rolls out every ECS service that runs this image (ecs-hypervisor Lambda)
+      # and fails this run when a rollout fails. Only for pushes to main.
+      - name: Roll out on ECS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_HOOK_URL: ${{ vars.DEPLOY_HOOK_URL }}
+          DEPLOY_HOOK_TOKEN: ${{ secrets.DEPLOY_HOOK_TOKEN }}
+        run: |
+          IMAGE="luckyintelligence/$(node -p "require('./package.json').name")"
+          curl -sS --fail-with-body --max-time 620 -X POST "$DEPLOY_HOOK_URL" \
+            -H "Authorization: Bearer $DEPLOY_HOOK_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"image\":\"$IMAGE\",\"tag\":\"latest\",\"repo\":\"$GITHUB_REPOSITORY\",\"sha\":\"$GITHUB_SHA\"}"

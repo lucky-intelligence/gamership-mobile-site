@@ -5,6 +5,8 @@ import pkg from "../package.json"  with { type: "json" };
 const IMAGE_TAG = `v${pkg.version}`;
 const REPO_NAME = `luckyintelligence/${pkg.name}`;
 const FULL_IMAGE = `${REPO_NAME}:${IMAGE_TAG}`;
+// Pull requests build the image to check it but never push it (it would replace :latest).
+const BUILD_ONLY = process.argv.includes("--build-only");
 
 /**
  * Helper to run commands and stream output to your terminal in real-time
@@ -51,6 +53,11 @@ async function deploy() {
     );
 
     // 2. Docker Push
+    if (BUILD_ONLY) {
+      console.log("\n✅ Image built (--build-only: not pushed).");
+      return;
+    }
+
     await run(`docker push ${FULL_IMAGE}`);
     await run(`docker push ${REPO_NAME}:latest`);
 
